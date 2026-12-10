@@ -7,7 +7,7 @@ durations every 30 seconds.
 
 ## Requirements
 
-- Stream Deck 6.9 or later
+- Stream Deck 7.1 or later
 - A WakaTime account and an OAuth access token with the `read_heartbeats` scope
 
 WakaTime API keys are write-only and cannot be used to read durations. Create a personal OAuth token at
