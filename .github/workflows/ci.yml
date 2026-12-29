@@ -9,6 +9,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - run: node --test
       - run: npx --yes @elgato/cli@latest validate "Sources\com.morphclue.wakatime.sdPlugin" --no-update-check
       - run: npx --yes @elgato/cli@latest pack "Sources\com.morphclue.wakatime.sdPlugin" --output . --force --no-update-check --no-file-list
       - uses: actions/upload-artifact@v7
