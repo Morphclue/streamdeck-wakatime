@@ -20,15 +20,16 @@
     <div class="sdpi-item">
         <div class="sdpi-item-label" data-localize="minutes">Minutes</div>
         <label for="minutes"></label>
-        <input id="minutes" class="sdpi-item-value" type="number" step="1" value=""
+        <input id="minutes" class="sdpi-item-value" type="number" min="1" step="1" value=""
                placeholder="Enter your daily minutes" required/>
     </div>
     <div class="sdpi-item">
-        <button class="sdpi-item-value" id="accept" value="Refresh"
+        <button class="sdpi-item-value" id="accept" value="Refresh" disabled
                 onclick="refreshButtonOnClick()" data-localize="refresh">Refresh
         </button>
     </div>
 </div>
+<script src="../common.js"></script>
 <script src="js/inspector.js"></script>
 </body>
 </html>

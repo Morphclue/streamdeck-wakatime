@@ -1,9 +1,9 @@
 let websocket = null;
 let pluginUUID = null;
-let settings = {};
-let remainingMinutes = 0;
+let settings;
 let timerId;
-const visibleContexts = new Set();
+// For each visible key, remember the latest refresh allowed to update it.
+const visibleContexts = new Map();
 
 function connectElgatoStreamDeckSocket(inPort, inPluginUUID, inRegisterEvent, inInfo) {
     pluginUUID = inPluginUUID;
@@ -11,69 +11,87 @@ function connectElgatoStreamDeckSocket(inPort, inPluginUUID, inRegisterEvent, in
 
     websocket.onopen = () => registerPlugin(inRegisterEvent);
     websocket.onmessage = (event) => handleMessage(event);
-    websocket.onerror = (event) => console.warn('Websocket error:', event, event.data);
+    websocket.onerror = () => console.warn('Stream Deck websocket error.');
     websocket.onclose = (event) => unregisterPlugin(event);
 }
 
 function handleMessage(event) {
-    const eventObject = JSON.parse(event.data);
+    const message = readMessage(event);
+    if (!message) return;
 
-    switch (eventObject['event']) {
+    const { context } = message;
+    if (['willAppear', 'willDisappear', 'keyUp', 'sendToPlugin'].includes(message.event)
+        && (typeof context !== 'string' || !context.trim())) {
+        console.warn('Missing Stream Deck action context.');
+        return;
+    }
+
+    switch (message.event) {
         case 'willAppear':
-            console.log('Stream-Deck appeared');
-            visibleContexts.add(eventObject.context);
-            fetchWakaTimeStats(eventObject.context);
+            visibleContexts.set(context, null);
+            // Registration requests settings asynchronously.
+            if (settings !== undefined) fetchWakaTimeStats(context);
             break;
         case 'willDisappear':
-            console.log('Stream-Deck disappeared');
-            visibleContexts.delete(eventObject.context);
+            visibleContexts.delete(context);
             break;
         case 'sendToPlugin':
-            console.log('Data from PropertyInspector arrived.');
             getGlobalSettings();
             break;
         case 'didReceiveGlobalSettings':
-            console.log('Did receive global settings.');
-            settings = eventObject.payload.settings;
+            settings = message.payload?.settings ?? {};
             fetchWakaTimeStats();
             break;
         case 'keyUp':
-            console.log('Pressed keyUp');
-            fetchWakaTimeStats(eventObject.context);
+            if (visibleContexts.has(context)) fetchWakaTimeStats(context);
             break;
         default:
-            console.log('Unknown Event: ' + eventObject.event);
+            console.log('Unknown Event: ' + message.event);
             break;
     }
 }
 
-function fetchWakaTimeStats(context) {
-    if (!(settings && settings.token && settings.minutes)) {
-        visibleContexts.forEach(visibleContext => showAlert(visibleContext));
-        return;
+async function fetchWakaTimeStats(context) {
+    const contexts = context ? [context] : [...visibleContexts.keys()];
+    if (!contexts.length) return;
+    if (settings === undefined) getGlobalSettings();
+
+    const refresh = new AbortController();
+    contexts.forEach(key => visibleContexts.set(key, refresh));
+    const { token, minutes } = settings ?? {};
+    let title = '--';
+    let timeout;
+
+    try {
+        if (!validToken(token) || !validMinutes(minutes)) {
+            throw new Error('Check the OAuth token and daily goal.');
+        }
+        timeout = setTimeout(() => refresh.abort(), 15000);
+        const response = await fetch('https://api.wakatime.com/api/v1/users/current/durations?date=today', {
+            headers: { Authorization: 'Bearer ' + token },
+            signal: refresh.signal
+        });
+        if (!response.ok) {
+            throw new Error(`WakaTime API returned HTTP ${response.status}`);
+        }
+        const result = await response.json();
+        if (!Array.isArray(result?.data) || !result.data.every(item =>
+            Number.isFinite(item?.duration) && item.duration >= 0)) {
+            throw new Error('Invalid WakaTime durations.');
+        }
+        title = calculateRemainingMinutes(result.data, Number(minutes));
+    } catch (error) {
+        console.warn('WakaTime refresh failed:', error?.message ?? 'Unknown error');
+    } finally {
+        clearTimeout(timeout);
     }
 
-    fetch('https://api.wakatime.com/api/v1/users/current/durations?date=today', {
-        headers: new Headers({
-            'Authorization': 'Bearer ' + settings.token,
-        })
-    }).then(response => {
-        return response.json().then(data => {
-            if (!response.ok) {
-                throw new Error(`WakaTime API returned HTTP ${response.status}: ${data.error || 'request failed'}`);
-            }
-            return data;
-        });
-    }).then(data => {
-        if (!Array.isArray(data.data)) {
-            throw new Error('WakaTime API response did not contain durations.');
-        }
-        remainingMinutes = calculateRemainingMinutes(data.data, settings.minutes);
-        const contexts = context ? [context] : visibleContexts;
-        contexts.forEach(visibleContext => setTitle(visibleContext, remainingMinutes));
-    }).catch(error => {
-        console.warn('WakaTime request failed:', error);
-    });
+    if (websocket.readyState !== WebSocket.OPEN) return;
+    for (const key of contexts) {
+        if (visibleContexts.get(key) !== refresh) continue;
+        setTitle(key, title);
+        if (title === '--') showAlert(key);
+    }
 }
 
 function registerPlugin(inRegisterEvent) {
@@ -117,6 +135,8 @@ function unregisterPlugin(event) {
     console.warn('Websocket closed:', reason);
 
     clearInterval(timerId);
+    visibleContexts.clear();
+    settings = undefined;
 }
 
 function setTitle(context, title) {

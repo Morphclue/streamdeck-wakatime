@@ -22,13 +22,20 @@ page and open the downloaded file to install it in Stream Deck.
 ## Setup
 
 1. Add the **WakaTime** action to a key.
-2. Enter your WakaTime OAuth access token and daily goal in minutes in the action's Property Inspector.
+2. Enter your WakaTime OAuth access token and a positive whole number of minutes in the action's Property Inspector.
 3. Click **Refresh** to save the settings.
 
 The key displays the remaining whole minutes for today. The value may lag slightly because WakaTime updates coding
 activity periodically and the plugin refreshes every 30 seconds.
 
+If the settings are invalid, a request takes longer than 15 seconds, or WakaTime returns an error, the key shows
+an alert and `--` until a refresh succeeds. Check the token, its `read_heartbeats` scope and the daily goal.
+Press the key to retry immediately or wait for the next automatic refresh. A displayed `0` means you reached your goal.
+
 ## Development
+
+Run `node --test` from the repository root to test the plugin and Property Inspector with simulated Stream Deck events
+and WakaTime responses. No credentials or hardware are needed.
 
 The CI workflow validates and packages the plugin with [Stream Deck CLI](https://docs.elgato.com/streamdeck/cli/intro/).
 Node.js 24 or later is required. From the repository root, run:
