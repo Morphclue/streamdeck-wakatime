@@ -1,21 +1,20 @@
 let websocket = null;
 let inspectorUUID = null;
-let actionUUID = null;
-let actionContext = null;
 
 function connectElgatoStreamDeckSocket(inPort, inPropertyInspectorUUID, inRegisterEvent, inInfo, inActionInfo) {
     inspectorUUID = inPropertyInspectorUUID;
-    actionUUID = inActionInfo.action;
-    actionContext = inActionInfo.context;
     websocket = new WebSocket('ws://localhost:' + inPort);
 
     websocket.onopen = () => registerPlugin(inRegisterEvent, inPropertyInspectorUUID);
     websocket.onmessage = (event) => handleMessage(event);
+    websocket.onclose = () => {
+        document.getElementById('accept').disabled = true;
+    };
 }
 
-
 function handleMessage(event) {
-    const eventObject = JSON.parse(event.data);
+    const eventObject = readMessage(event);
+    if (!eventObject) return;
 
     switch (eventObject['event']) {
         case 'didReceiveGlobalSettings':
@@ -40,41 +39,28 @@ function registerPlugin(inRegisterEvent, inPropertyInspectorUUID) {
         "context": inspectorUUID,
     };
     websocket.send(JSON.stringify(json));
+    document.getElementById('accept').disabled = false;
 }
 
 function reloadProperties(eventObject) {
-    const payloadSettings = eventObject.payload.settings;
-
-    document.getElementById('token').value = payloadSettings.token || "";
-    document.getElementById('minutes').value = payloadSettings.minutes || "";
+    const settings = eventObject.payload?.settings;
+    document.getElementById('token').value = typeof settings?.token === 'string' ? settings.token : '';
+    document.getElementById('minutes').value = validMinutes(settings?.minutes) ? settings.minutes : '';
 }
 
 function refreshButtonOnClick() {
-    setGlobalSettings();
-}
+    if (websocket?.readyState !== WebSocket.OPEN) return;
 
-function setGlobalSettings() {
-    let payload = {};
-    payload.token = document.getElementById('token').value;
-    payload.minutes = document.getElementById('minutes').value;
+    const token = document.getElementById('token');
+    const minutes = document.getElementById('minutes');
+    token.setCustomValidity(validToken(token.value) ? '' : 'Enter a valid OAuth access token.');
+    minutes.setCustomValidity(validMinutes(minutes.value) ? '' : 'Enter a positive whole number of minutes.');
+    if (!token.reportValidity() || !minutes.reportValidity()) return;
 
-    const json = {
-        "event": "setGlobalSettings",
-        "context": inspectorUUID,
-        "payload": payload
-    };
-
-    websocket.send(JSON.stringify(json));
-    sendToPlugin(payload);
-}
-
-function sendToPlugin(payload) {
-    const json = {
-        "action": actionUUID,
-        "event": "sendToPlugin",
-        "context": actionContext,
-        "payload": payload
-    };
-
-    websocket.send(JSON.stringify(json));
+    // Stream Deck notifies the plugin via didReceiveGlobalSettings after saving.
+    websocket.send(JSON.stringify({
+        event: 'setGlobalSettings',
+        context: inspectorUUID,
+        payload: { token: token.value, minutes: minutes.value }
+    }));
 }
